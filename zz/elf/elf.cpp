@@ -20,7 +20,9 @@
 
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include "zz/elf/result.h"
@@ -28,10 +30,83 @@
 
 namespace zz::elf {
 
-Elf::Elf(Hdr hdr, zz::file::MappedFile mapped_file)
-    : hdr_(std::move(hdr)), mapped_file_(std::move(mapped_file)) {}
+namespace {
 
-Result<Elf> Elf::Load(const std::filesystem::path& path) {
+SectionHdr ReadSectionHdr(std::span<const uint8_t> data, ElfClass elf_class) {
+  SectionHdr hdr;
+  hdr.name = *reinterpret_cast<const uint32_t *>(data.data());
+  data = data.subspan(sizeof(uint32_t));
+
+  hdr.type = *reinterpret_cast<const SectionType *>(data.data());
+  data = data.subspan(sizeof(SectionType));
+
+  if (elf_class == ElfClass::k32) {
+    hdr.flags = *reinterpret_cast<const uint32_t *>(data.data());
+    data = data.subspan(sizeof(uint32_t));
+
+    hdr.addr = *reinterpret_cast<const uint32_t *>(data.data());
+    data = data.subspan(sizeof(uint32_t));
+
+    hdr.offset = *reinterpret_cast<const uint32_t *>(data.data());
+    data = data.subspan(sizeof(uint32_t));
+
+    hdr.size = *reinterpret_cast<const uint32_t *>(data.data());
+    data = data.subspan(sizeof(uint32_t));
+  } else {
+    hdr.flags = *reinterpret_cast<const uint64_t *>(data.data());
+    data = data.subspan(sizeof(uint64_t));
+
+    hdr.addr = *reinterpret_cast<const uint64_t *>(data.data());
+    data = data.subspan(sizeof(uint64_t));
+
+    hdr.offset = *reinterpret_cast<const uint64_t *>(data.data());
+    data = data.subspan(sizeof(uint64_t));
+
+    hdr.size = *reinterpret_cast<const uint64_t *>(data.data());
+    data = data.subspan(sizeof(uint64_t));
+  }
+
+  hdr.link = *reinterpret_cast<const uint32_t *>(data.data());
+  data = data.subspan(sizeof(uint32_t));
+
+  hdr.info = *reinterpret_cast<const uint32_t *>(data.data());
+  data = data.subspan(sizeof(uint32_t));
+
+  if (elf_class == ElfClass::k32) {
+    hdr.addralign = *reinterpret_cast<const uint32_t *>(data.data());
+    data = data.subspan(sizeof(uint32_t));
+
+    hdr.entsize = *reinterpret_cast<const uint32_t *>(data.data());
+  } else {
+    hdr.addralign = *reinterpret_cast<const uint64_t *>(data.data());
+    data = data.subspan(sizeof(uint64_t));
+
+    hdr.entsize = *reinterpret_cast<const uint64_t *>(data.data());
+  }
+
+  return hdr;
+}
+
+bool IsValidStringTable(const SectionHdr &hdr,
+                        std::span<const uint8_t> file_data) {
+  if (hdr.size == 0 || hdr.offset > file_data.size() ||
+      hdr.size > file_data.size() - hdr.offset) {
+    return false;
+  }
+  return file_data[static_cast<size_t>(hdr.offset + hdr.size - 1)] == 0;
+}
+
+}  // Anonymous namespace
+
+Elf::Elf(Hdr hdr, zz::file::MappedFile mapped_file, StrTab strtab,
+         StrTab shstrtab, std::unordered_map<std::string, SectionHdr> sections)
+    : hdr_(std::move(hdr)),
+      mapped_file_(std::move(mapped_file)),
+      strtab_(strtab),
+      shstrtab_(shstrtab),
+      sections_(std::move(sections)) {}
+
+Result<Elf> Elf::Load(const std::filesystem::path &path) {
   std::string path_str = path.native();
   auto const kInvalidElfError =
       Error{ErrorCode::kInvalidElfFile, path_str + " is not a valid ELF file"};
@@ -46,7 +121,7 @@ Result<Elf> Elf::Load(const std::filesystem::path& path) {
 
   auto mapped_file_or_error = zz::file::MappedFile::Load(path);
   if (!mapped_file_or_error.has_value()) {
-    auto& error = mapped_file_or_error.error();
+    auto &error = mapped_file_or_error.error();
     return Error{ErrorCode::kFileLoadFailed,
                  "Loading " + path_str + " failed: " + error};
   }
@@ -78,19 +153,19 @@ Result<Elf> Elf::Load(const std::filesystem::path& path) {
   if (data.size() < sizeof(Type)) {
     return kInvalidElfError;
   }
-  elf_hdr.type = *reinterpret_cast<Type*>(data.data());
+  elf_hdr.type = *reinterpret_cast<Type *>(data.data());
 
   data = data.subspan(sizeof(Type));
   if (data.size() < sizeof(Machine)) {
     return kInvalidElfError;
   }
-  elf_hdr.machine = *reinterpret_cast<Machine*>(data.data());
+  elf_hdr.machine = *reinterpret_cast<Machine *>(data.data());
 
   data = data.subspan(sizeof(Machine));
   if (data.size() < sizeof(uint32_t)) {
     return kInvalidElfError;
   }
-  elf_hdr.version = *reinterpret_cast<uint32_t*>(data.data());
+  elf_hdr.version = *reinterpret_cast<uint32_t *>(data.data());
 
   data = data.subspan<sizeof(uint32_t)>();
   if (elf_hdr.elf_class == ElfClass::k32) {
@@ -98,26 +173,26 @@ Result<Elf> Elf::Load(const std::filesystem::path& path) {
       return kInvalidElfError;
     }
 
-    elf_hdr.entry = *reinterpret_cast<uint32_t*>(data.data());
+    elf_hdr.entry = *reinterpret_cast<uint32_t *>(data.data());
     data = data.subspan<sizeof(uint32_t)>();
 
-    elf_hdr.phoff = *reinterpret_cast<uint32_t*>(data.data());
+    elf_hdr.phoff = *reinterpret_cast<uint32_t *>(data.data());
     data = data.subspan<sizeof(uint32_t)>();
 
-    elf_hdr.shoff = *reinterpret_cast<uint32_t*>(data.data());
+    elf_hdr.shoff = *reinterpret_cast<uint32_t *>(data.data());
     data = data.subspan<sizeof(uint32_t)>();
   } else if (elf_hdr.elf_class == ElfClass::k64) {
     if (data.size() < sizeof(uint64_t) * 3) {
       return kInvalidElfError;
     }
 
-    elf_hdr.entry = *reinterpret_cast<uint64_t*>(data.data());
+    elf_hdr.entry = *reinterpret_cast<uint64_t *>(data.data());
     data = data.subspan<sizeof(uint64_t)>();
 
-    elf_hdr.phoff = *reinterpret_cast<uint64_t*>(data.data());
+    elf_hdr.phoff = *reinterpret_cast<uint64_t *>(data.data());
     data = data.subspan<sizeof(uint64_t)>();
 
-    elf_hdr.shoff = *reinterpret_cast<uint64_t*>(data.data());
+    elf_hdr.shoff = *reinterpret_cast<uint64_t *>(data.data());
     data = data.subspan<sizeof(uint64_t)>();
   } else {
     return Error{ErrorCode::kInvalidElfFile,
@@ -141,28 +216,70 @@ Result<Elf> Elf::Load(const std::filesystem::path& path) {
     return kInvalidElfError;
   }
 
-  elf_hdr.flags = *reinterpret_cast<uint32_t*>(data.data());
+  elf_hdr.flags = *reinterpret_cast<uint32_t *>(data.data());
   data = data.subspan<sizeof(uint32_t)>();
 
-  elf_hdr.ehsize = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.ehsize = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  elf_hdr.phentsize = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.phentsize = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  elf_hdr.phnum = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.phnum = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  elf_hdr.shentsize = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.shentsize = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  elf_hdr.shnum = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.shnum = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  elf_hdr.shstrndx = *reinterpret_cast<uint16_t*>(data.data());
+  elf_hdr.shstrndx = *reinterpret_cast<uint16_t *>(data.data());
   data = data.subspan<sizeof(uint16_t)>();
 
-  return Elf(std::move(elf_hdr), std::move(mapped_file));
+  // Read the section headers. But, to read the section header table and
+  // populate the section map, we need to read the section name string table.
+  // So, we will read the section name table first.
+  data = mapped_file.data().subspan(elf_hdr.shoff +
+                                    elf_hdr.shstrndx * elf_hdr.shentsize);
+  auto shstrtab_hdr = ReadSectionHdr(data, elf_hdr.elf_class);
+  if (!IsValidStringTable(shstrtab_hdr, mapped_file.data())) {
+    return Error{ErrorCode::kBadStringTable,
+                 path_str + " has an invalid section name string table"};
+  }
+  data = mapped_file.data().subspan(shstrtab_hdr.offset, shstrtab_hdr.size);
+  StrTab shstrtab(data);
+
+  std::unordered_map<std::string, SectionHdr> sections;
+  for (uint16_t sect_index = 0; sect_index < elf_hdr.shnum; ++sect_index) {
+    auto data = mapped_file.data();
+    data = data.subspan(elf_hdr.shoff + sect_index * elf_hdr.shentsize);
+    auto hdr = ReadSectionHdr(data, elf_hdr.elf_class);
+
+    std::string section_name(shstrtab.GetStringAtOffet(hdr.name));
+    sections[section_name] = hdr;
+  }
+
+  const char *const kStringTables[] = {".strtab", ".shstrtab"};
+  for (const char *name : kStringTables) {
+    auto it = sections.find(name);
+    if (it != sections.end() &&
+        !IsValidStringTable(it->second, mapped_file.data())) {
+      return Error{ErrorCode::kBadStringTable,
+                   path_str + " has an invalid " + name + " section"};
+    }
+  }
+
+  std::span<const uint8_t> strtab_data;
+  auto strtab_it = sections.find(".strtab");
+  if (strtab_it != sections.end()) {
+    strtab_data = mapped_file.data().subspan(strtab_it->second.offset,
+                                             strtab_it->second.size);
+  }
+  StrTab strtab(strtab_data);
+
+  return Elf(std::move(elf_hdr), std::move(mapped_file), strtab, shstrtab,
+             std::move(sections));
 }
 
 }  // namespace zz::elf

@@ -21,7 +21,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "zz/elf/result.h"
@@ -431,16 +433,20 @@ struct SectionHdr {
   SectionType type;
 
   /// Section flags
-  uint32_t flags;
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t flags;
 
-  /// Section virtual addr at execution
+  /// Section virtual addr
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
   uint64_t addr;
 
   /// Section file offset
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
   uint64_t offset;
 
   /// Section size in bytes
-  uint32_t size;
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t size;
 
   /// Link to another section
   uint32_t link;
@@ -449,10 +455,12 @@ struct SectionHdr {
   uint32_t info;
 
   /// Section alignment
-  uint32_t addralign;
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t addralign;
 
   /// Entry size if section holds table
-  uint32_t entsize;
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t entsize;
 };
 
 class Elf {
@@ -472,11 +480,36 @@ class Elf {
   /// Returns the ELF header.
   const Hdr& hdr() const { return hdr_; }
 
+  uint16_t SectionCount() const { return sections_.size(); }
+
+  bool HasSection(const std::string& name) const {
+    return sections_.find(name) != sections_.end();
+  }
+
  private:
-  Elf(Hdr hdr, zz::file::MappedFile mapped_file);
+  class StrTab {
+   public:
+    explicit StrTab(std::span<const uint8_t> table) : table_(table) {}
+
+    std::string_view GetStringAtOffet(uint64_t offset) const {
+      if (offset >= table_.size()) {
+        return {};
+      }
+      return std::string_view(
+          reinterpret_cast<const char*>(table_.data() + offset));
+    }
+
+   private:
+    std::span<const uint8_t> table_;
+  };
+
+  Elf(Hdr hdr, zz::file::MappedFile mapped_file, StrTab strtab, StrTab shstrtab,
+      std::unordered_map<std::string, SectionHdr> sections);
 
   Hdr hdr_;
   zz::file::MappedFile mapped_file_;
+  StrTab strtab_;
+  StrTab shstrtab_;
 
   std::unordered_map<std::string, SectionHdr> sections_;
 };
