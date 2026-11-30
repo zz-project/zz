@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 cc_library(
     name = "elf_hdrs",
@@ -24,4 +24,15 @@ cc_library(
         "//zz/file:mapped_file",
     ],
     visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "elf_test",
+    srcs = ["elf_test.cpp"],
+    data = ["testdata/elf_64"],
+    deps = [
+        ":elf",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )

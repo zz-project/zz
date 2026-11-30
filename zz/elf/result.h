@@ -31,6 +31,7 @@ enum class ErrorCode : uint32_t {
   kFileLoadFailed,
   kNotElfFile,
   kInvalidElfFile,
+  kBadStringTable,
 };
 
 using Error = zz::Error<ErrorCode>;
