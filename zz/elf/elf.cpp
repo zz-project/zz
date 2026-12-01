@@ -18,9 +18,12 @@
 
 #include "zz/elf/elf.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -94,6 +97,18 @@ bool IsValidStringTable(const SectionHdr &hdr,
     return false;
   }
   return file_data[static_cast<size_t>(hdr.offset + hdr.size - 1)] == 0;
+}
+
+constexpr uint16_t kShnUndef = 0;
+constexpr uint16_t kShnLoReserve = 0xff00;
+
+std::string_view GetStringFromTable(std::span<const uint8_t> table,
+                                    uint64_t offset) {
+  if (offset >= table.size()) {
+    return {};
+  }
+  return std::string_view(
+      reinterpret_cast<const char *>(table.data() + offset));
 }
 
 }  // Anonymous namespace
@@ -280,6 +295,144 @@ Result<Elf> Elf::Load(const std::filesystem::path &path) {
 
   return Elf(std::move(elf_hdr), std::move(mapped_file), strtab, shstrtab,
              std::move(sections));
+}
+
+Result<const SymbolTable *> Elf::GetSymbolTable(const std::string &name) const {
+  auto cached = symbol_tables_.find(name);
+  if (cached != symbol_tables_.end()) {
+    return &cached->second;
+  }
+
+  auto section_it = sections_.find(name);
+  if (section_it == sections_.end()) {
+    return Error{ErrorCode::kSectionNotFound,
+                 "Section '" + name + "' not found"};
+  }
+
+  const SectionHdr &shdr = section_it->second;
+  if (shdr.type != SectionType::kSymTab && shdr.type != SectionType::kDynSym) {
+    return Error{ErrorCode::kNotSymbolTable,
+                 "Section '" + name + "' is not a symbol table"};
+  }
+
+  const size_t min_entry_size = hdr_.elf_class == ElfClass::k32
+                                    ? static_cast<size_t>(16)
+                                    : static_cast<size_t>(24);
+  const size_t entry_size = static_cast<size_t>(shdr.entsize);
+  if (entry_size < min_entry_size) {
+    return Error{ErrorCode::kInvalidSymbolTable,
+                 "Section '" + name + "' has invalid symbol entry size"};
+  }
+  if (shdr.offset > mapped_file_.data().size() ||
+      shdr.size > mapped_file_.data().size() - shdr.offset) {
+    return Error{ErrorCode::kInvalidSymbolTable,
+                 "Section '" + name + "' has invalid bounds"};
+  }
+  if (shdr.size % entry_size != 0) {
+    return Error{ErrorCode::kInvalidSymbolTable,
+                 "Section '" + name + "' has invalid symbol table size"};
+  }
+
+  // Resolve the string table for symbol names using the section link.
+  std::span<const uint8_t> sym_strtab_data;
+  if (shdr.link < hdr_.shnum) {
+    const size_t link_off =
+        static_cast<size_t>(hdr_.shoff) +
+        static_cast<size_t>(shdr.link) * static_cast<size_t>(hdr_.shentsize);
+    if (link_off > mapped_file_.data().size() ||
+        hdr_.shentsize > mapped_file_.data().size() - link_off) {
+      return Error{ErrorCode::kInvalidSymbolTable,
+                   "Section '" + name + "' has invalid string table link"};
+    }
+    auto link_hdr =
+        ReadSectionHdr(mapped_file_.data().subspan(link_off), hdr_.elf_class);
+    if (link_hdr.type == SectionType::kStrTab &&
+        IsValidStringTable(link_hdr, mapped_file_.data())) {
+      sym_strtab_data =
+          mapped_file_.data().subspan(static_cast<size_t>(link_hdr.offset),
+                                      static_cast<size_t>(link_hdr.size));
+    }
+  }
+  // Fallback: for .symtab use the loaded .strtab if available.
+  if (sym_strtab_data.empty() && name == ".symtab") {
+    auto strtab_it = sections_.find(".strtab");
+    if (strtab_it != sections_.end() &&
+        IsValidStringTable(strtab_it->second, mapped_file_.data())) {
+      sym_strtab_data = mapped_file_.data().subspan(
+          static_cast<size_t>(strtab_it->second.offset),
+          static_cast<size_t>(strtab_it->second.size));
+    }
+  }
+
+  SymbolTable table;
+  const size_t count = static_cast<size_t>(shdr.size / entry_size);
+  table.reserve(count);
+
+  auto section_data = mapped_file_.data().subspan(
+      static_cast<size_t>(shdr.offset), static_cast<size_t>(shdr.size));
+
+  for (size_t i = 0; i < count; ++i) {
+    auto entry = section_data.subspan(i * entry_size, entry_size);
+    Symbol sym;
+
+    uint32_t name_index = 0;
+    uint8_t info = 0;
+    uint8_t other = 0;
+    uint16_t shndx = 0;
+
+    if (hdr_.elf_class == ElfClass::k32) {
+      name_index = *reinterpret_cast<const uint32_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint32_t));
+      sym.value = *reinterpret_cast<const uint32_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint32_t));
+      sym.size = *reinterpret_cast<const uint32_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint32_t));
+      info = *reinterpret_cast<const uint8_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint8_t));
+      other = *reinterpret_cast<const uint8_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint8_t));
+      shndx = *reinterpret_cast<const uint16_t *>(entry.data());
+    } else {
+      name_index = *reinterpret_cast<const uint32_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint32_t));
+      info = *reinterpret_cast<const uint8_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint8_t));
+      other = *reinterpret_cast<const uint8_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint8_t));
+      shndx = *reinterpret_cast<const uint16_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint16_t));
+      sym.value = *reinterpret_cast<const uint64_t *>(entry.data());
+      entry = entry.subspan(sizeof(uint64_t));
+      sym.size = *reinterpret_cast<const uint64_t *>(entry.data());
+    }
+
+    sym.name = std::string(GetStringFromTable(sym_strtab_data, name_index));
+    sym.type = static_cast<SymType>(info & 0xf);
+    sym.binding = static_cast<SymBind>((info >> 4) & 0xf);
+    sym.visibility = static_cast<SymVisibility>(other & 0x3);
+
+    if (shndx == kShnUndef || shndx >= kShnLoReserve || shndx >= hdr_.shnum) {
+      sym.section = {};
+    } else {
+      const size_t sec_off =
+          static_cast<size_t>(hdr_.shoff) +
+          static_cast<size_t>(shndx) * static_cast<size_t>(hdr_.shentsize);
+      if (sec_off <= mapped_file_.data().size() &&
+          hdr_.shentsize <= mapped_file_.data().size() - sec_off) {
+        auto sym_sec_hdr = ReadSectionHdr(mapped_file_.data().subspan(sec_off),
+                                          hdr_.elf_class);
+        sym.section = shstrtab_.GetStringAtOffet(sym_sec_hdr.name);
+      } else {
+        sym.section = {};
+      }
+    }
+
+    table.push_back(std::move(sym));
+  }
+
+  auto [it, inserted] = symbol_tables_.emplace(name, std::move(table));
+  (void)inserted;
+  return &it->second;
 }
 
 }  // namespace zz::elf

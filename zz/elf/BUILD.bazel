@@ -36,3 +36,14 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "symbol_test",
+    srcs = ["symbol_test.cpp"],
+    data = ["testdata/elf_64"],
+    deps = [
+        ":elf",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)

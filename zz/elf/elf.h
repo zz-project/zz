@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "zz/elf/result.h"
 #include "zz/file/mapped_file.h"
@@ -463,6 +464,89 @@ struct SectionHdr {
   uint64_t entsize;
 };
 
+/// Enum for the types of symbols in ELF files.
+///
+/// On disk, the type value is stored in the lower 4 bits the "info" field of
+/// the symbol element in the symbol table.
+enum class SymType : uint8_t {
+  kNoType = 0,
+  kObject = 1,
+  kFunc = 2,
+  kSection = 3,
+  kFile = 4,
+  kCommon = 5,
+  kTls = 6,
+
+  // First OS specific value is 10.
+
+  kGnuIFunc = 10,
+
+  // Last OS specific values is 12.
+
+  // First processor specific value is 13
+  // Last processor specific value is 15
+};
+
+/// Enum for the various types of bindings of symbols in ELF files.
+///
+/// On disk, the binding type is stored in the higher 4 bits the "info" field of
+/// the symbol element in the symbol table.
+enum class SymBind : uint8_t {
+  kLocal = 0,
+  kGlobal = 1,
+  kWeak = 2,
+
+  // First OS specific value is 10.
+
+  kGnuUnique = 10,
+
+  // Last OS specific values is 12.
+
+  // First processor specific value is 13
+  // Last processor specific value is 15
+};
+
+/// Enum for the various types of visibilities of symbols in ELF files.
+///
+/// On disk, the visibility type is stored in the lower 3 bits the "other" field
+/// of the symbol element in the symbol table.
+enum class SymVisibility : uint8_t {
+  kDefault = 0,
+  kInternal = 1,
+
+  /// Value indicating that the symbol is not visible in other modules.
+  /// This visibility type is relevant only shared objects.
+  kHidden = 2,
+  kProtected = 3,
+};
+
+struct Symbol {
+  /// The name of the symbol
+  std::string name;
+
+  /// The value of the symbol.
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t value;
+
+  /// The size of the symbol.
+  /// 32-bit value for ELF-32, 64-bit value for ELF-64.
+  uint64_t size;
+
+  /// The type of the symbol.
+  SymType type;
+
+  /// The symbol's binding.
+  SymBind binding;
+
+  /// The symbol's visibility type.
+  SymVisibility visibility;
+
+  /// The name of the section in which the symbol is present.
+  std::string section;
+};
+
+using SymbolTable = std::vector<Symbol>;
+
 class Elf {
  public:
   Elf(const Elf&) = delete;
@@ -485,6 +569,8 @@ class Elf {
   bool HasSection(const std::string& name) const {
     return sections_.find(name) != sections_.end();
   }
+
+  Result<const SymbolTable*> GetSymbolTable(const std::string& name) const;
 
  private:
   class StrTab {
@@ -512,6 +598,9 @@ class Elf {
   StrTab shstrtab_;
 
   std::unordered_map<std::string, SectionHdr> sections_;
+
+  // Cached sections
+  mutable std::unordered_map<std::string, SymbolTable> symbol_tables_;
 };
 
 }  // namespace zz::elf
