@@ -1,0 +1,13 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "onnxruntime",
+    hdrs = glob(["include/**/*.h"]),
+    strip_include_prefix = "include",
+    srcs = [
+        "lib/libonnxruntime.so",
+        "lib/libonnxruntime.so.1",
+        "lib/libonnxruntime.so.1.32.0",
+    ],
+    visibility = ["//visibility:public"],
+)

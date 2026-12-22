@@ -26,7 +26,7 @@ int main() {
   onnx::ModelProto model;
   model.set_ir_version(onnx::IR_VERSION);
   auto* opset_import = model.add_opset_import();
-  opset_import->set_version(13);
+  opset_import->set_version(14);
 
   auto* graph = model.mutable_graph();
   graph->set_name("add_graph");

@@ -17,6 +17,7 @@ register_toolchains("@llvm_toolchain//:all")
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
 bazel_dep(name = "googletest", version = "1.17.0")
+bazel_dep(name = "onnxruntime_prebuilt", version = "0.2.0")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "protobuf", version = "37.1")
 bazel_dep(name = "rules_cc", version = "0.2.31")
@@ -28,6 +29,10 @@ git_repository = use_repo_rule(
     "@bazel_tools//tools/build_defs/repo:git.bzl",
     "git_repository",
 )
+http_archive = use_repo_rule(
+    "@bazel_tools//tools/build_defs/repo:http.bzl",
+    "http_archive",
+)
 
 git_repository(
     name = "onnx",
@@ -37,4 +42,12 @@ git_repository(
     commit = "1cdc48478a72bc507b0a1efce4188383ce28b22e",
     patches = ["//thirdparty/onnx:onnx.patch"],
     patch_strip = 1,
+)
+
+http_archive(
+    name = "onnxruntime",
+    url = "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz",
+    strip_prefix = "onnxruntime-linux-x64-1.32.0",
+    sha256 = "bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503",
+    build_file = "//thirdparty/onnxruntime:BUILD.onnxruntime"
 )
