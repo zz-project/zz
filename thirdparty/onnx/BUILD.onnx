@@ -16,22 +16,31 @@ py_binary(
 
 genrule(
     name = "gen_onnx_ml_proto",
-    outs = ["onnx/onnx-ml.proto"],
-    cmd = "$(location :gen_proto) -p onnx -o $(@D) onnx -m",
+    outs = [
+        "onnx/onnx-ml.proto",
+        "onnx/onnx-ml-proto3.proto",
+    ],
+    cmd = "$(location :gen_proto) -p onnx -o $(@D)/onnx onnx -m",
     tools = [":gen_proto"],
 )
 
 genrule(
     name = "gen_onnx_operators_ml_proto",
-    outs = ["onnx/onnx-operators-ml.proto"],
-    cmd = "$(location :gen_proto) -p onnx -o $(@D) onnx-operators -m",
+    outs = [
+        "onnx/onnx-operators-ml.proto",
+        "onnx/onnx-operators-ml-proto3.proto",
+    ],
+    cmd = "$(location :gen_proto) -p onnx -o $(@D)/onnx onnx-operators -m",
     tools = [":gen_proto"],
 )
 
 genrule(
     name = "gen_onnx_data_proto",
-    outs = ["onnx/onnx-data.proto"],
-    cmd = "$(location :gen_proto) -p onnx -o $(@D) onnx-data -m",
+    outs = [
+        "onnx/onnx-data.proto",
+        "onnx/onnx-data-proto3.proto",
+    ],
+    cmd = "$(location :gen_proto) -p onnx -o $(@D)/onnx onnx-data -m",
     tools = [":gen_proto"],
 )
 
@@ -44,10 +53,25 @@ proto_library(
     ],
 )
 
+proto_library(
+    name = "onnx_proto3",
+    srcs = [
+        ":onnx/onnx-ml-proto3.proto",
+        ":onnx/onnx-operators-ml-proto3.proto",
+        ":onnx/onnx-data-proto3.proto",
+    ],
+)
+
 cc_proto_library(
     name = "onnx_proto_cc",
     visibility = ["//visibility:public"],
     deps = [":onnx_proto"],
+)
+
+cc_proto_library(
+    name = "onnx_proto3_cc",
+    visibility = ["//visibility:public"],
+    deps = [":onnx_proto3"],
 )
 
 cc_library(
@@ -61,63 +85,71 @@ cc_library(
     ],
 )
 
-cc_library(
-    name = "onnx",
-    srcs = glob(
-        [
-            "onnx/*.cc",
-            "onnx/common/*.cc",
-            "onnx/defs/*.cc",
-            "onnx/defs/controlflow/*.cc",
-            "onnx/defs/generator/*.cc",
-            "onnx/defs/image/*.cc",
-            "onnx/defs/logical/*.cc",
-            "onnx/defs/math/*.cc",
-            "onnx/defs/nn/*.cc",
-            "onnx/defs/object_detection/*.cc",
-            "onnx/defs/optional/*.cc",
-            "onnx/defs/preview/*.cc",
-            "onnx/defs/quantization/*.cc",
-            "onnx/defs/reduction/*.cc",
-            "onnx/defs/rnn/*.cc",
-            "onnx/defs/sequence/*.cc",
-            "onnx/defs/tensor/*.cc",
-            "onnx/defs/text/*.cc",
-            "onnx/defs/traditionalml/*.cc",
-            "onnx/defs/training/*.cc",
-            "onnx/inliner/*.cc",
-            "onnx/shape_inference/*.cc",
-            "onnx/version_converter/*.cc",
-        ],
-        exclude = [
-            "onnx/*_test.cc",
-            "onnx/**/*_test.cc",
-            "onnx/cpp2py_export.cc",
-            "onnx/py_utils.cc",
-        ],
-    ),
-    hdrs = glob([
-        "onnx/*.h",
-        "onnx/common/*.h",
-        "onnx/defs/**/*.h",
-        "onnx/inliner/*.h",
-        "onnx/shape_inference/**/*.h",
-        "onnx/version_converter/**/*.h",
-    ]),
-    defines = [
-        "ONNX_ML=1",
-        "ONNX_NAMESPACE=onnx",
+ONNX_SRCS = glob(
+    [
+        "onnx/*.cc",
+        "onnx/common/*.cc",
+        "onnx/defs/*.cc",
+        "onnx/defs/controlflow/*.cc",
+        "onnx/defs/generator/*.cc",
+        "onnx/defs/image/*.cc",
+        "onnx/defs/logical/*.cc",
+        "onnx/defs/math/*.cc",
+        "onnx/defs/nn/*.cc",
+        "onnx/defs/object_detection/*.cc",
+        "onnx/defs/optional/*.cc",
+        "onnx/defs/preview/*.cc",
+        "onnx/defs/quantization/*.cc",
+        "onnx/defs/reduction/*.cc",
+        "onnx/defs/rnn/*.cc",
+        "onnx/defs/sequence/*.cc",
+        "onnx/defs/tensor/*.cc",
+        "onnx/defs/text/*.cc",
+        "onnx/defs/traditionalml/*.cc",
+        "onnx/defs/training/*.cc",
+        "onnx/inliner/*.cc",
+        "onnx/shape_inference/*.cc",
+        "onnx/version_converter/*.cc",
     ],
-    copts = select({
-        "@rules_cc//cc/compiler:msvc-cl": ["/std:c++20"],
-        "@platforms//os:macos": [
-            "-UDEBUG",  
-            "--std=c++20",
-        ],
-        "//conditions:default": [
-            "--std=c++20",
-        ],
-    }),
+    exclude = [
+        "onnx/*_test.cc",
+        "onnx/**/*_test.cc",
+        "onnx/cpp2py_export.cc",
+        "onnx/py_utils.cc",
+    ],
+)
+
+ONNX_HDRS = glob([
+    "onnx/*.h",
+    "onnx/common/*.h",
+    "onnx/defs/**/*.h",
+    "onnx/inliner/*.h",
+    "onnx/shape_inference/**/*.h",
+    "onnx/version_converter/**/*.h",
+])
+
+ONNX_COPTS = select({
+    "@rules_cc//cc/compiler:msvc-cl": ["/std:c++20"],
+    "@platforms//os:macos": [
+        "-UDEBUG",
+        "--std=c++20",
+    ],
+    "//conditions:default": [
+        "--std=c++20",
+    ],
+})
+
+ONNX_DEFINES = [
+    "ONNX_ML=1",
+    "ONNX_NAMESPACE=onnx",
+]
+
+cc_library(
+    name = "onnx_cc",
+    srcs = ONNX_SRCS,
+    hdrs = ONNX_HDRS,
+    defines = ONNX_DEFINES,
+    copts = ONNX_COPTS,
     includes = ["onnx"],
     visibility = ["//visibility:public"],
     deps = [
@@ -125,184 +157,70 @@ cc_library(
     ],
 )
 
-cc_test(
-    name = "checker_test",
-    srcs = ["tests/cpp/checker_test.cc"],
+cc_library(
+    name = "onnx_cc_proto3",
+    srcs = ONNX_SRCS,
+    hdrs = ONNX_HDRS,
+    defines = ONNX_DEFINES + ["ONNX_PROTO3=1"],
+    copts = ONNX_COPTS,
+    includes = ["onnx"],
+    visibility = ["//visibility:public"],
     deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
+        ":onnx_proto3_cc",
     ],
 )
 
-cc_test(
-    name = "data_propagation_test",
-    srcs = ["tests/cpp/data_propagation_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
+ONNX_TESTS = [
+    "checker_test",
+    "data_propagation_test",
+    "function_context_test",
+    "function_get_test",
+    "function_verify_test",
+    "inliner_test",
+    "ir_test",
+    "op_reg_test",
+    "parser_test",
+    "safe_math_test",
+    "schema_registration_test",
+    "shape_inference_test",
+    "tensor_test",
+    "type_builders_test",
+    "utf8_conversion_test",
+    "version_converter_test",
+]
 
-cc_test(
-    name = "function_context_test",
-    srcs = ["tests/cpp/function_context_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "function_get_test",
-    srcs = ["tests/cpp/function_get_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "function_verify_test",
-    srcs = ["tests/cpp/function_verify_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "inliner_test",
-    srcs = ["tests/cpp/inliner_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "ir_test",
-    srcs = ["tests/cpp/ir_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "op_reg_test",
-    srcs = ["tests/cpp/op_reg_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "parser_test",
-    srcs = ["tests/cpp/parser_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "safe_math_test",
-    srcs = ["tests/cpp/safe_math_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "schema_registration_test",
-    srcs = ["tests/cpp/schema_registration_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "shape_inference_test",
-    srcs = ["tests/cpp/shape_inference_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "tensor_test",
-    srcs = ["tests/cpp/tensor_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "type_builders_test",
-    srcs = ["tests/cpp/type_builders_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "utf8_conversion_test",
-    srcs = ["tests/cpp/utf8_conversion_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "version_converter_test",
-    srcs = ["tests/cpp/version_converter_test.cc"],
-    deps = [
-        ":onnx",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
+[
+    cc_test(
+        name = test,
+        srcs = ["tests/cpp/%s.cc" % test],
+        deps = [
+            ":onnx_cc",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for test in ONNX_TESTS
+]
 
 test_suite(
     name = "onnx_cpp_tests",
-    tests = [
-        ":checker_test",
-        ":data_propagation_test",
-        ":function_context_test",
-        ":function_get_test",
-        ":function_verify_test",
-        ":inliner_test",
-        ":ir_test",
-        ":op_reg_test",
-        ":parser_test",
-        ":safe_math_test",
-        ":schema_registration_test",
-        ":shape_inference_test",
-        ":tensor_test",
-        ":type_builders_test",
-        ":utf8_conversion_test",
-        ":version_converter_test",
-    ],
+    tests = [":%s" % test for test in ONNX_TESTS],
+)
+
+[
+    cc_test(
+        name = "%s_proto3" % test,
+        srcs = ["tests/cpp/%s.cc" % test],
+        deps = [
+            ":onnx_cc_proto3",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for test in ONNX_TESTS
+]
+
+test_suite(
+    name = "onnx_cpp_proto3_tests",
+    tests = [":%s_proto3" % test for test in ONNX_TESTS],
 )
