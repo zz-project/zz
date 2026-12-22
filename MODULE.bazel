@@ -35,4 +35,6 @@ git_repository(
     remote = "https://github.com/onnx/onnx.git",
     # onnx release rel-1.24.0
     commit = "1cdc48478a72bc507b0a1efce4188383ce28b22e",
+    patches = ["//thirdparty/onnx:onnx.patch"],
+    patch_strip = 1,
 )

@@ -19,16 +19,47 @@ ONNX's upstream proto sources (for example `onnx/onnx.in.proto`) use
 files from those `.in.proto` sources and compiles them with protobuf/cc rules
 (`proto_library` + `cc_proto_library`).
 
+## Targets
+
+### Proto targets
+
+- `@onnx//:onnx_proto`: `proto_library` for the generated ONNX ML proto2
+  sources (`onnx-ml.proto`, `onnx-operators-ml.proto`, and `onnx-data.proto`).
+- `@onnx//:onnx_proto3`: `proto_library` for the generated ONNX ML proto3
+  sources (`onnx-ml-proto3.proto`, `onnx-operators-ml-proto3.proto`, and
+  `onnx-data-proto3.proto`).
+- `@onnx//:onnx_proto_cc`: `cc_proto_library` wrapping `@onnx//:onnx_proto`.
+- `@onnx//:onnx_proto3_cc`: `cc_proto_library` wrapping `@onnx//:onnx_proto3`.
+
+### C++ libraries
+
+The ONNX project provides a helper/convenience library, for example, to check
+and save model protos to file. This helper library can target either the proto2
+protos or the proto3 protos. There are two separate `cc_library` targets, each
+separately targetting proto2 and proto3.
+
+- `@onnx//:onnx_cc`: The C++ convenience library targetting proto2.
+- `@onnx//:onnx_cc`: The C++ convenience library targetting proto3.
+
 ## C++ tests
 
 The ONNX C++ tests are exposed as individual Bazel `cc_test` targets in
-`thirdparty/onnx/BUILD.onnx`, and are grouped by the `@onnx//:onnx_cpp_tests`
-test suite.
+`thirdparty/onnx/BUILD.onnx`. The same test sources are built against both C++
+library variants:
 
-Run all ONNX C++ tests:
+- `@onnx//:onnx_cpp_tests`: tests linked against `@onnx:onnx_cc`.
+- `@onnx//:onnx_cpp_proto3_tests`: tests linked against `@onnx:onnx_cc_proto3`.
+
+Run all ONNX C++ tests (proto2 build):
 
 ```sh
 bazel test @onnx//:onnx_cpp_tests
+```
+
+Run all ONNX C++ tests (proto3 build):
+
+```sh
+bazel test @onnx//:onnx_cpp_proto3_tests
 ```
 
 Run a single ONNX C++ test:
