@@ -150,7 +150,6 @@ cc_library(
     hdrs = ONNX_HDRS,
     defines = ONNX_DEFINES,
     copts = ONNX_COPTS,
-    includes = ["onnx"],
     visibility = ["//visibility:public"],
     deps = [
         ":onnx_proto_cc",
@@ -163,7 +162,6 @@ cc_library(
     hdrs = ONNX_HDRS,
     defines = ONNX_DEFINES + ["ONNX_PROTO3=1"],
     copts = ONNX_COPTS,
-    includes = ["onnx"],
     visibility = ["//visibility:public"],
     deps = [
         ":onnx_proto3_cc",
