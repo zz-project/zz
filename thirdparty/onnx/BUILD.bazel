@@ -1,0 +1,10 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "gen_test_model",
+    srcs = ["gen_test_model.cc"],
+    deps = [
+        "@onnx//:onnx_proto3_cc",
+        "@onnx//:onnx_cc_proto3",
+    ],
+)
